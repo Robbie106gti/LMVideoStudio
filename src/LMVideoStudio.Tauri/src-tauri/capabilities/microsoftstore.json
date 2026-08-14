@@ -3,5 +3,5 @@
   "identifier": "microsoftstore",
   "description": "Microsoft Store build — no GitHub updater IPC",
   "windows": ["main"],
-  "permissions": ["core:default", "shell:default"]
+  "permissions": ["core:default", "shell:default", "notification:default"]
 }

@@ -28,6 +28,8 @@
 
     <Compile Include="ErrorReporting.fs" />
 
+    <Compile Include="DesktopNotifications.fs" />
+
     <Compile Include="Api.fs" />
 
     <Compile Include="FormatHelpers.fs" />

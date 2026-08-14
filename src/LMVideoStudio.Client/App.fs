@@ -209,6 +209,9 @@ let update msg model =
     | ShellMsg (ShellMsg.EventReceived e) ->
         let events = ActivityPanel.mergeEvent e model.Shell.Activity.Events
 
+        if DesktopNotifications.isTerminal e.Status then
+            DesktopNotifications.notify (string e.JobId) e.Phase e.Status
+
         let model' =
             { model with
                 Shell =

@@ -18,6 +18,7 @@ import { AsyncHelpers_start } from "./fable_modules/Fable.Elmish.5.0.2/prelude.f
 import { bind, filter, defaultArg, map } from "./fable_modules/fable-library-js.4.27.0/Option.js";
 import { singleton as singleton_1 } from "./fable_modules/fable-library-js.4.27.0/AsyncBuilder.js";
 import { removeCustom, addCustom, loadAll } from "./PromptQuickButtons.js";
+import { notify, isTerminal } from "./DesktopNotifications.js";
 import { utcNow, toUnixTimeMilliseconds } from "./fable_modules/fable-library-js.4.27.0/DateOffset.js";
 import { createObj, comparePrimitives, equals } from "./fable_modules/fable-library-js.4.27.0/Util.js";
 import { SharePackPanel_fromExport, SharePackPanel_handleOpenMeta, SharePackPanel_handleOpenYouTube, SharePackModel, SharePackPanel_handleCopyCaption } from "./Views/SharePackPanel.js";
@@ -221,8 +222,12 @@ export function update(msg, model) {
                             }, getProjects, undefined, (Item_6) => (new AppMsg(4, [Item_6])))]))];
                         }
                     }
-                default:
-                    return [new AppModel((bind$0040_1 = model.Shell, new ShellModel(bind$0040_1.Tab, (bind$0040_2 = model.Shell.Activity, new ActivityPanelState(mergeEvent(msg.fields[0].fields[0], model.Shell.Activity.Events), bind$0040_2.Connected, bind$0040_2.LastError)), bind$0040_1.SystemStatus)), model.Page, model.SetupWizard, model.OpenProjectId, model.HostStartup, model.PendingErrorReport), (matchValue_4 = model.Page, (matchValue_4.tag === 1) ? ((t = matchValue_4.fields[0], (bakeCmd = ((matchValue_5 = t.BakeJobId, (matchValue_5 != null) ? ((((matchValue_5 === msg.fields[0].fields[0].JobId) && (msg.fields[0].fields[0].Phase === "bake")) && (msg.fields[0].fields[0].Status === "completed")) ? ((jobId_2 = matchValue_5, (bust = toUnixTimeMilliseconds(utcNow()), Cmd_OfAsyncWith_perform((x_4) => {
+                default: {
+                    const events = mergeEvent(msg.fields[0].fields[0], model.Shell.Activity.Events);
+                    if (isTerminal(msg.fields[0].fields[0].Status)) {
+                        notify(msg.fields[0].fields[0].JobId, msg.fields[0].fields[0].Phase, msg.fields[0].fields[0].Status);
+                    }
+                    return [new AppModel((bind$0040_1 = model.Shell, new ShellModel(bind$0040_1.Tab, (bind$0040_2 = model.Shell.Activity, new ActivityPanelState(events, bind$0040_2.Connected, bind$0040_2.LastError)), bind$0040_1.SystemStatus)), model.Page, model.SetupWizard, model.OpenProjectId, model.HostStartup, model.PendingErrorReport), (matchValue_4 = model.Page, (matchValue_4.tag === 1) ? ((t = matchValue_4.fields[0], (bakeCmd = ((matchValue_5 = t.BakeJobId, (matchValue_5 != null) ? ((((matchValue_5 === msg.fields[0].fields[0].JobId) && (msg.fields[0].fields[0].Phase === "bake")) && (msg.fields[0].fields[0].Status === "completed")) ? ((jobId_2 = matchValue_5, (bust = toUnixTimeMilliseconds(utcNow()), Cmd_OfAsyncWith_perform((x_4) => {
                         AsyncHelpers_start(x_4);
                     }, () => singleton_1.Delay(() => singleton_1.Return(previewMediaUrl(t.Project.Id, "renders/bake/final.mp4", bust))), undefined, (Item_4) => (new AppMsg(15, [Item_4])))))) : ((((matchValue_5 === msg.fields[0].fields[0].JobId) && (msg.fields[0].fields[0].Phase === "bake")) && (msg.fields[0].fields[0].Status === "failed")) ? ((jobId_3 = matchValue_5, singleton((dispatch_2) => {
                         dispatch_2(new AppMsg(2, [new TimelineMsg(35, [msg.fields[0].fields[0].Message])]));
@@ -234,6 +239,7 @@ export function update(msg, model) {
                     })), undefined, (Item_5) => (new AppMsg(14, [Item_5])))))) : ((((matchValue_6 === msg.fields[0].fields[0].JobId) && (msg.fields[0].fields[0].Phase === "mockup_preview")) && (msg.fields[0].fields[0].Status === "failed")) ? ((jobId_7 = matchValue_6, singleton((dispatch_3) => {
                         dispatch_3(new AppMsg(2, [new TimelineMsg(34, [msg.fields[0].fields[0].Message])]));
                     }))) : Cmd_none())) : Cmd_none()), bakeCmd]))))) : Cmd_none())];
+                }
             }
         case 40:
             if (equals(routeFromModel(model), msg.fields[0])) {
