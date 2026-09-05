@@ -412,19 +412,27 @@ module FfmpegExport =
                     | _ -> false
                 let radeonProfile =
                     match Environment.GetEnvironmentVariable "LMVS_RADEON_PROFILE" with
+                    | value when value = "fastwan-landscape" || value = "youtube-short" -> value
                     | value when String.Equals(value, "1080p", StringComparison.OrdinalIgnoreCase) -> "1080p"
                     | _ -> "4k"
-                let sourceFps = if radeonProfile = "4k" then "12" else "24"
+                let persistent = radeonProfile = "fastwan-landscape" || radeonProfile = "youtube-short"
+                let workerExe = Environment.GetEnvironmentVariable "LMVS_RADEON_FINISHER_EXE"
+                let sourceFps = if radeonProfile = "4k" || persistent then "12" else "24"
                 let stabilize = radeonProfile = "4k"
-                let scriptPath = Path.Combine(repoRoot, "scripts", "radeon-finish.ps1")
+                let scriptPath =
+                    match Environment.GetEnvironmentVariable "LMVS_RADEON_FINISH_SCRIPT" with
+                    | value when not (String.IsNullOrWhiteSpace value) -> value
+                    | _ -> Path.Combine(repoRoot, "scripts", "radeon-finish.ps1")
 
                 if not (OperatingSystem.IsWindows()) then
                     Failed("Radeon finishing currently requires Windows DirectX 12", fatal)
                 elif not (File.Exists scriptPath) then
                     Failed("scripts/radeon-finish.ps1 is missing", fatal)
-                elif frameGenerationEnabled && (String.IsNullOrWhiteSpace frameGenerationExe || not (File.Exists frameGenerationExe)) then
+                elif persistent && (String.IsNullOrWhiteSpace workerExe || not (File.Exists workerExe)) then
+                    Failed("LMVS_RADEON_FINISHER_EXE is not configured or missing", fatal)
+                elif not persistent && frameGenerationEnabled && (String.IsNullOrWhiteSpace frameGenerationExe || not (File.Exists frameGenerationExe)) then
                     Failed("LMVS_FSR_FRAMEGEN_EXE is not configured or missing", fatal)
-                elif String.IsNullOrWhiteSpace upscaleExe || not (File.Exists upscaleExe) then
+                elif not persistent && (String.IsNullOrWhiteSpace upscaleExe || not (File.Exists upscaleExe)) then
                     Failed("LMVS_FSR_UPSCALE_EXE is not configured or missing", fatal)
                 else
                     let args =
@@ -433,11 +441,10 @@ module FfmpegExport =
                           "-File"; scriptPath
                           "-InputPath"; inputPath
                           "-OutputPath"; outputPath
-                          "-FrameGenerationExe"; frameGenerationExe
-                          "-UpscaleExe"; upscaleExe
                           "-Profile"; radeonProfile
                           "-SourceFps"; sourceFps
                           "-Encoder"; "auto" ]
+                        @ (if persistent then [ "-WorkerExe"; workerExe ] else [ "-FrameGenerationExe"; frameGenerationExe; "-UpscaleExe"; upscaleExe ])
                         @ (if frameGenerationEnabled then [ "-FrameGeneration" ] else [])
                         @ (if stabilize then [ "-Stabilize" ] else [])
 

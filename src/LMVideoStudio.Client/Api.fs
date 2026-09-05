@@ -360,15 +360,59 @@ let generateBlockThumbnail (projectId: Guid) (blockId: Guid) (prompt: string opt
             return Error text
     }
 
-let generateBlockVideo (projectId: Guid) (blockId: Guid) (prompt: string option) =
+type VideoGenerationPreset =
+    | FastWanLandscape
+    | FastWanPortrait
+    | Ltx23Fast
+    | Ltx23Long
+    | Ltx23Detail
+
+type VideoReadinessDto = { ModelId: string; Ready: bool; Reason: string }
+
+let videoPresetModel = function
+    | FastWanLandscape | FastWanPortrait -> "video.fastwan2.2-ti2v-5b"
+    | Ltx23Fast | Ltx23Long | Ltx23Detail -> "video.ltx-2.3-distilled"
+
+let cancelBlockVideo (projectId: Guid) (blockId: Guid) =
     async {
+        let! status, _ = fetchAsync $"{hostBase()}/projects/{projectId}/blocks/{blockId}/video/cancel" "POST" (Some "{}")
+        return if status = 202 then Ok () else Error "Render cancellation could not be confirmed"
+    }
+
+let getVideoReadiness () =
+    async {
+        let! status, text = fetchAsync $"{hostBase()}/models/video/status" "GET" None
+        if status = 200 then
+            return Decode.fromString (Decode.list (Decode.object (fun get ->
+                { ModelId = get.Required.Field "modelId" Decode.string
+                  Ready = get.Required.Field "ready" Decode.bool
+                  Reason = get.Required.Field "reason" Decode.string }))) text
+        else return Error "Could not check video providers. Refresh to retry."
+    }
+
+let generateBlockVideo (projectId: Guid) (blockId: Guid) (prompt: string option) (preset: VideoGenerationPreset) =
+    async {
+        let width, height, frames, fps, steps, useInitImage, provider =
+            match preset with
+            | FastWanLandscape -> 1280, 704, 61, 12, 9, true, None
+            | FastWanPortrait -> 704, 1280, 61, 12, 9, true, None
+            | Ltx23Fast -> 512, 288, 121, 24, 8, false, Some("native_ltx_video", "video.ltx-2.3-distilled")
+            | Ltx23Long -> 512, 288, 241, 24, 8, false, Some("native_ltx_video", "video.ltx-2.3-distilled")
+            | Ltx23Detail -> 768, 448, 121, 24, 8, false, Some("native_ltx_video", "video.ltx-2.3-distilled")
+
         let fields =
-            [ "width", Encode.int 1280
-              "height", Encode.int 704
-              "frames", Encode.int 61
-              "fps", Encode.int 12
-              "steps", Encode.int 9
-              "seed", Encode.int 42 ]
+            [ "width", Encode.int width
+              "height", Encode.int height
+              "frames", Encode.int frames
+              "fps", Encode.int fps
+              "steps", Encode.int steps
+              "seed", Encode.int 42
+              "useInitImage", Encode.bool useInitImage ]
+            @ (provider
+               |> Option.map (fun (providerId, modelId) ->
+                   [ "providerId", Encode.string providerId
+                     "modelId", Encode.string modelId ])
+               |> Option.defaultValue [])
             @ (prompt
                |> Option.filter (not << System.String.IsNullOrWhiteSpace)
                |> Option.map (fun value -> [ "prompt", Encode.string value ])

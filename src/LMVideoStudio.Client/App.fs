@@ -56,6 +56,8 @@ type AppMsg =
     | ExistingPreviewMissing
     | SettingsStatus of Result<SystemStatusDto, string>
     | ModelStatusLoaded of Result<ModelStatusDto, string>
+    | VideoCancelRequested of Result<unit, string>
+    | VideoReadinessLoaded of Result<VideoReadinessDto list, string>
     | SettingsActionDone of string
     | OutlineGenerated of Result<OutlineBlockDto list, string>
     | OutlineApplied of Result<LMVideoStudio.Domain.Project, string>
@@ -1193,7 +1195,32 @@ let update msg model =
                     GenerateDone
         | _ -> model, Cmd.none
 
-    | TimelineMsg TimelineMsg.GenerateVideo ->
+    | TimelineMsg TimelineMsg.CancelVideo ->
+        match model.Page with
+        | TimelinePage t ->
+            match t.VideoBlockId with
+            | Some blockId -> model, Cmd.OfAsync.perform (fun () -> cancelBlockVideo t.Project.Id blockId) () VideoCancelRequested
+            | None -> model, Cmd.none
+        | _ -> model, Cmd.none
+
+    | VideoCancelRequested result ->
+        match model.Page with
+        | TimelinePage t ->
+            let message = match result with Ok () -> "Cancellation requested…" | Error error -> error
+            { model with Page = TimelinePage { t with Error = Some message } }, Cmd.none
+        | _ -> model, Cmd.none
+
+    | TimelineMsg TimelineMsg.RefreshVideoReadiness ->
+        model, Cmd.OfAsync.perform getVideoReadiness () VideoReadinessLoaded
+
+    | VideoReadinessLoaded result ->
+        match model.Page with
+        | TimelinePage t ->
+            let profiles, error = match result with Ok profiles -> profiles, None | Error error -> [], Some error
+            { model with Page = TimelinePage { t with VideoReadiness = profiles; VideoReadinessError = error } }, Cmd.none
+        | _ -> model, Cmd.none
+
+    | TimelineMsg (TimelineMsg.GenerateVideo preset) ->
         match model.Page with
         | TimelinePage t ->
             match t.SelectedBlockId with
@@ -1206,9 +1233,9 @@ let update msg model =
                     else
                         Some t.ImagePromptDraft
 
-                { model with Page = TimelinePage { t with VideoGenerating = true; Error = None } },
+                { model with Page = TimelinePage { t with VideoGenerating = true; VideoBlockId = Some blockId; Error = None } },
                 Cmd.OfAsync.perform
-                    (fun () -> generateBlockVideo t.Project.Id blockId prompt)
+                    (fun () -> generateBlockVideo t.Project.Id blockId prompt preset)
                     ()
                     VideoGenerateDone
         | _ -> model, Cmd.none
@@ -1305,7 +1332,7 @@ let update msg model =
     | VideoGenerateDone(Error err) ->
         match model.Page with
         | TimelinePage t ->
-            { model with Page = TimelinePage { t with VideoGenerating = false; Error = Some err } },
+            { model with Page = TimelinePage { t with VideoGenerating = false; VideoBlockId = None; Error = Some err } },
             Cmd.none
         | _ -> model, Cmd.none
 
@@ -1757,8 +1784,15 @@ module App =
     let mount () =
         Elmish.Program.mkProgram init update view
         |> Elmish.React.Program.withReactBatched "root"
-        |> Elmish.Program.withSubscription (fun _ ->
+        |> Elmish.Program.withSubscription (fun model ->
             [
+                match model.Page with
+                | TimelinePage timeline ->
+                    [ "video-readiness"; string timeline.Project.Id ], fun dispatch ->
+                        dispatch (TimelineMsg TimelineMsg.RefreshVideoReadiness)
+                        { new System.IDisposable with member _.Dispose() = () }
+                | _ -> ()
+
                 [ "sse" ], fun dispatch ->
                     let es =
                         subscribeEvents (fun e -> dispatch (ShellMsg(ShellMsg.EventReceived e)))

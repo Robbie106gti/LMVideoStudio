@@ -302,6 +302,34 @@ module Program =
                         return! next ctx
                     }
 
+                POST
+                >=> routef "/projects/%O/blocks/%O/video/cancel" (fun (projectId: Guid, blockId: Guid) ->
+                    fun next ctx -> task {
+                        let cancelled = services.VideoGeneration.Cancel(projectId, blockId)
+                        do! writeJson ctx (if cancelled then 202 else 404) (jsonObj {| cancellationRequested = cancelled |})
+                        return! next ctx
+                    })
+
+                GET
+                >=> route "/models/video/status"
+                >=> fun next ctx ->
+                    task {
+                        match services.Video with
+                        | :? LocalMediaVideoProvider.LocalMediaVideoProvider as provider ->
+                            let! profiles = provider.Profiles()
+                            do! writeJson ctx 200 (jsonObj profiles)
+                        | _ ->
+                            let enabled = Environment.GetEnvironmentVariable "LMVS_VIDEO_PROVIDER" = "sdcpp"
+                            let! health =
+                                if enabled then services.Video.HealthCheck()
+                                else task { return { SdCppVideoProvider.VideoHealth.Ready = false; SupportedModes = []; ModelName = None; Error = None } }
+                            do! writeJson ctx 200 (jsonObj [|
+                                {| modelId = "video.fastwan2.2-ti2v-5b"; ready = enabled && health.Ready; reason = if enabled then health.Error |> Option.defaultValue "Ready" else "Video generation is disabled" |}
+                                {| modelId = "video.ltx-2.3-distilled"; ready = false; reason = "LTX requires the local-media video provider" |}
+                            |])
+                        return! next ctx
+                    }
+
                 GET
                 >=> route "/models/status"
                 >=> fun next ctx ->
@@ -580,6 +608,17 @@ module Program =
                                 | true, value when value.ValueKind = JsonValueKind.String -> Option.ofObj (value.GetString())
                                 | _ -> None
 
+                            let stringValue (name: string) =
+                                match root.TryGetProperty name with
+                                | true, value when value.ValueKind = JsonValueKind.String -> Option.ofObj (value.GetString())
+                                | _ -> None
+
+                            let boolValue (name: string) fallback =
+                                match root.TryGetProperty name with
+                                | true, value when value.ValueKind = JsonValueKind.True -> true
+                                | true, value when value.ValueKind = JsonValueKind.False -> false
+                                | _ -> fallback
+
                             let options: BlockVideoGeneration.GenerateVideoOptions =
                                 { Prompt = prompt
                                   Width = intValue "width" 1280
@@ -587,7 +626,10 @@ module Program =
                                   Frames = intValue "frames" 61
                                   Fps = intValue "fps" 12
                                   Steps = intValue "steps" 9
-                                  Seed = intValue "seed" 42 }
+                                  Seed = intValue "seed" 42
+                                  UseInitImage = boolValue "useInitImage" true
+                                  ProviderId = stringValue "providerId"
+                                  ModelId = stringValue "modelId" }
 
                             match! services.VideoGeneration.Generate(projectId, blockId, options) with
                             | Error error -> do! writeJson ctx 400 (jsonObj {| error = error |})

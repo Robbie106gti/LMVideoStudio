@@ -1,6 +1,6 @@
 import { trimStart, replace, isNullOrWhiteSpace } from "./fable_modules/fable-library-js.4.27.0/String.js";
-import { Record } from "./fable_modules/fable-library-js.4.27.0/Types.js";
-import { list_type, int64_type, float64_type, option_type, bool_type, record_type, int32_type, string_type, class_type } from "./fable_modules/fable-library-js.4.27.0/Reflection.js";
+import { Union, Record } from "./fable_modules/fable-library-js.4.27.0/Types.js";
+import { list_type, union_type, int64_type, float64_type, option_type, bool_type, record_type, int32_type, string_type, class_type } from "./fable_modules/fable-library-js.4.27.0/Reflection.js";
 import { float, fromString, bool, int64, list as list_2, int, string, guid, object } from "./fable_modules/Thoth.Json.10.4.1/Decode.fs.js";
 import { equals, comparePrimitives, int32ToString, uncurry2 } from "./fable_modules/fable-library-js.4.27.0/Util.js";
 import { tryCapture, CaptureRequest, logActivity } from "./ErrorReporting.js";
@@ -389,9 +389,60 @@ export function generateBlockThumbnail(projectId, blockId, prompt, variantCount,
     });
 }
 
-export function generateBlockVideo(projectId, blockId, prompt) {
+export class VideoGenerationPreset extends Union {
+    constructor(tag, fields) {
+        super();
+        this.tag = tag;
+        this.fields = fields;
+    }
+    cases() {
+        return ["FastWanLandscape", "FastWanPortrait", "Ltx23Fast", "Ltx23Long", "Ltx23Detail"];
+    }
+}
+
+export function VideoGenerationPreset_$reflection() {
+    return union_type("LMVideoStudio.Client.Api.VideoGenerationPreset", [], VideoGenerationPreset, () => [[], [], [], [], []]);
+}
+
+export class VideoReadinessDto extends Record {
+    constructor(ModelId, Ready, Reason) {
+        super();
+        this.ModelId = ModelId;
+        this.Ready = Ready;
+        this.Reason = Reason;
+    }
+}
+
+export function VideoReadinessDto_$reflection() {
+    return record_type("LMVideoStudio.Client.Api.VideoReadinessDto", [], VideoReadinessDto, () => [["ModelId", string_type], ["Ready", bool_type], ["Reason", string_type]]);
+}
+
+export function videoPresetModel(_arg) {
+    switch (_arg.tag) {
+        case 2:
+        case 3:
+        case 4:
+            return "video.ltx-2.3-distilled";
+        default:
+            return "video.fastwan2.2-ti2v-5b";
+    }
+}
+
+export function cancelBlockVideo(projectId, blockId) {
+    return singleton.Delay(() => singleton.Bind(fetchAsync(`${hostBase()}/projects/${projectId}/blocks/${blockId}/video/cancel`, "POST", "{}"), (_arg) => singleton.Return((_arg[0] === 202) ? (new FSharpResult$2(0, [undefined])) : (new FSharpResult$2(1, ["Render cancellation could not be confirmed"])))));
+}
+
+export function getVideoReadiness() {
+    return singleton.Delay(() => singleton.Bind(fetchAsync(`${hostBase()}/models/video/status`, "GET", undefined), (_arg) => ((_arg[0] === 200) ? singleton.Return(fromString((path_4, value_3) => list_2((path_3, v) => object((get$) => {
+        let objectArg, objectArg_1, objectArg_2;
+        return new VideoReadinessDto((objectArg = get$.Required, objectArg.Field("modelId", string)), (objectArg_1 = get$.Required, objectArg_1.Field("ready", bool)), (objectArg_2 = get$.Required, objectArg_2.Field("reason", string)));
+    }, path_3, v), path_4, value_3), _arg[1])) : singleton.Return(new FSharpResult$2(1, ["Could not check video providers. Refresh to retry."])))));
+}
+
+export function generateBlockVideo(projectId, blockId, prompt, preset) {
     return singleton.Delay(() => {
-        const body = toString(0, object_1(append(ofArray([["width", 640], ["height", 352], ["frames", 121], ["fps", 24], ["seed", 42]]), defaultArg(map_1((value_7) => singleton_1(["prompt", value_7]), filter((arg) => !isNullOrWhiteSpace(arg), prompt)), empty()))));
+        const patternInput = (preset.tag === 1) ? [704, 1280, 61, 12, 9, true, undefined] : ((preset.tag === 2) ? [512, 288, 121, 24, 8, false, ["native_ltx_video", "video.ltx-2.3-distilled"]] : ((preset.tag === 3) ? [512, 288, 241, 24, 8, false, ["native_ltx_video", "video.ltx-2.3-distilled"]] : ((preset.tag === 4) ? [768, 448, 121, 24, 8, false, ["native_ltx_video", "video.ltx-2.3-distilled"]] : [1280, 704, 61, 12, 9, true, undefined])));
+        const body = toString(0, object_1(append(ofArray([["width", patternInput[0]], ["height", patternInput[1]], ["frames", patternInput[2]], ["fps", patternInput[3]], ["steps", patternInput[4]], ["seed", 42], ["useInitImage", patternInput[5]]]), append(defaultArg(map_1((tupledArg) => ofArray([["providerId", tupledArg[0]], ["modelId", tupledArg[1]]]), patternInput[6]), empty()), defaultArg(map_1((value_12) => singleton_1(["prompt", value_12]), filter((arg) => !isNullOrWhiteSpace(arg), prompt)), empty())))));
         return singleton.Bind(fetchAsync(`${hostBase()}/projects/${projectId}/blocks/${blockId}/video/generate`, "POST", body), (_arg) => {
             const text = _arg[1];
             const status = _arg[0] | 0;

@@ -61,10 +61,10 @@ module LocalMediaClient =
                                             | _ -> false)
                                         | _ -> false)
                                     | _ -> false
-                                return if available then { Ready = true; Error = None } else { Ready = false; Error = Some $"Local media profile '{config.ModelId}' is unavailable or unqualified" }
-                with ex -> return { Ready = false; Error = Some ex.Message }
+                                return if available then { Ready = true; Error = None } else { Ready = false; Error = Some (if config.ProviderId = "native_ltx_video" then "LTX is not registered or has missing components" else "FastWan service is stopped or its model is unavailable") }
+                with _ -> return { Ready = false; Error = Some "Local media service is stopped or not responding" }
             }
-        member _.SubmitMedia(key: string, operation: string, prompt: string, output: string, width: int, height: int, steps: int, seed: int, ?frames: int, ?fps: int, ?initImage: string) : Task<Result<Job,string>> =
+        member _.SubmitMedia(key: string, operation: string, prompt: string, output: string, width: int, height: int, steps: int, seed: int, ?frames: int, ?fps: int, ?initImage: string, ?providerId: string, ?modelId: string) : Task<Result<Job,string>> =
             task {
                 try
                     let input = Dictionary<string, obj>()
@@ -76,11 +76,22 @@ module LocalMediaClient =
                     frames |> Option.iter (fun value -> input["frames"] <- value)
                     fps |> Option.iter (fun value -> input["fps"] <- value)
                     initImage |> Option.iter (fun value -> input["init_image"] <- value)
-                    let payload = JsonSerializer.Serialize {| idempotency_key = key; provider_id = config.ProviderId; model_id = config.ModelId; operation = operation; input = input; output = {| path = output |} |}
+                    let payload = JsonSerializer.Serialize {| idempotency_key = key; provider_id = defaultArg providerId config.ProviderId; model_id = defaultArg modelId config.ModelId; operation = operation; input = input; output = {| path = output |} |}
                     use content = new StringContent(payload, Encoding.UTF8, "application/json")
                     use! response = http.PostAsync($"{url}/v1/media/jobs", content)
                     let! body = response.Content.ReadAsStringAsync()
-                    return if (int response.StatusCode) = 202 then Ok(parseJob body) else Error $"Local media submit failed: HTTP {(int response.StatusCode)}"
+                    if (int response.StatusCode) = 202 then return Ok(parseJob body)
+                    else
+                        let code =
+                            try
+                                use error = JsonDocument.Parse body
+                                match error.RootElement.TryGetProperty "error_code" with
+                                | true, value when value.ValueKind = JsonValueKind.String ->
+                                    let value = value.GetString()
+                                    if System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-z_]{1,80}$") then ": " + value else ""
+                                | _ -> ""
+                            with _ -> ""
+                        return Error $"Local media submit failed: HTTP {(int response.StatusCode)}{code}"
                 with ex -> return Error $"Local media submit failed: {ex.Message}"
             }
         member this.Submit(key: string, prompt: string, output: string) : Task<Result<Job,string>> =
@@ -104,9 +115,10 @@ module LocalMediaClient =
             }
         member this.SubmitAndPoll(key: string, prompt: string, output: string, onState: string -> unit) : Task<Result<Job,string>> =
             this.SubmitAndPollMedia(key, "image.generate", prompt, output, 1024, 1024, 9, 42, onState)
-        member this.SubmitAndPollMedia(key: string, operation: string, prompt: string, output: string, width: int, height: int, steps: int, seed: int, onState: string -> unit, ?frames: int, ?fps: int, ?initImage: string) : Task<Result<Job,string>> =
+        member this.SubmitAndPollMedia(key: string, operation: string, prompt: string, output: string, width: int, height: int, steps: int, seed: int, onState: string -> unit, ?frames: int, ?fps: int, ?initImage: string, ?providerId: string, ?modelId: string, ?cancellationToken: System.Threading.CancellationToken) : Task<Result<Job,string>> =
             task {
-                let! submitted = this.SubmitMedia(key, operation, prompt, output, width, height, steps, seed, ?frames = frames, ?fps = fps, ?initImage = initImage)
+                let token = defaultArg cancellationToken System.Threading.CancellationToken.None
+                let! submitted = this.SubmitMedia(key, operation, prompt, output, width, height, steps, seed, ?frames = frames, ?fps = fps, ?initImage = initImage, ?providerId = providerId, ?modelId = modelId)
                 match submitted with
                 | Error error -> return Error error
                 | Ok initial ->
@@ -114,7 +126,7 @@ module LocalMediaClient =
                     let deadline = DateTimeOffset.UtcNow + timeout
                     let mutable current = initial
                     let mutable failure: string option = None
-                    while (current.State = "queued" || current.State = "running") && DateTimeOffset.UtcNow < deadline && failure.IsNone do
+                    while (current.State = "queued" || current.State = "running") && DateTimeOffset.UtcNow < deadline && failure.IsNone && not token.IsCancellationRequested do
                         if interval > TimeSpan.Zero then do! Task.Delay interval
                         let! polled = this.Get current.JobId
                         match polled with | Ok next -> current <- next; onState next.State | Error error -> failure <- Some error
@@ -122,6 +134,10 @@ module LocalMediaClient =
                     | Some error, _ -> return Error error
                     | None, "completed" -> return Ok current
                     | None, ("failed" | "cancelled") -> return Error(current.ErrorCode |> Option.defaultValue $"Local media job {current.State}")
-                    | None, _ -> return Error "Local media job exceeded poll timeout"
+                    | None, _ ->
+                        let! cancelled = this.Cancel current.JobId
+                        return Error (match cancelled with
+                                      | Ok _ -> if token.IsCancellationRequested then "Video generation cancelled" else "Local media job exceeded poll timeout; cancellation requested"
+                                      | Error _ -> "Local media job exceeded poll timeout; cancellation could not be confirmed")
             }
         interface IDisposable with member _.Dispose() = http.Dispose()

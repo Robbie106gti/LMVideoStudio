@@ -52,3 +52,5 @@ config/social-oauth.json
 Thumbs.db
 .DS_Store
 *.fs.bak
+# Machine-local warmup state
+.lmvs/

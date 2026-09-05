@@ -30,7 +30,7 @@ export function activityPhaseTitle(phase) {
         case "audio_generate":
             return "Voiceover (GPU queue)";
         case "video_generate":
-            return "Wan video (GPU service)";
+            return "AI video (GPU service)";
         default:
             return titleCaseWords(replace(phase, "_", " "));
     }

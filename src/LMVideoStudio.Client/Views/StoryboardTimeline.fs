@@ -30,7 +30,9 @@ type TimelineMsg =
     | ApplyRecommendedBakeDuration
     | SaveBlockFields
     | GenerateThumbnail
-    | GenerateVideo
+    | GenerateVideo of VideoGenerationPreset
+    | RefreshVideoReadiness
+    | CancelVideo
     | SelectThumbnailVariant of string
     | OpenVariantModal
     | CloseVariantModal
@@ -57,6 +59,9 @@ type TimelineModel =
       Saving: bool
       Generating: bool
       VideoGenerating: bool
+      VideoBlockId: Guid option
+      VideoReadiness: VideoReadinessDto list
+      VideoReadinessError: string option
       Previewing: bool
       Baking: bool
       PreviewUrl: string option
@@ -85,6 +90,9 @@ module StoryboardTimeline =
           Saving = false
           Generating = false
           VideoGenerating = false
+          VideoBlockId = None
+          VideoReadiness = []
+          VideoReadinessError = None
           Previewing = false
           Baking = false
           PreviewUrl = None
@@ -1001,12 +1009,44 @@ module StoryboardTimeline =
                                                 )
                                                 prop.onClick (fun _ -> dispatch GenerateThumbnail)
                                             ]
-                                            Html.button [
-                                                prop.className "w-full px-3 py-2 rounded-md border border-accent text-accent hover:bg-accent/10 text-sm font-medium disabled:opacity-50"
-                                                prop.disabled (model.VideoGenerating || model.Generating)
-                                                prop.title "Generates a five-second Wan clip from this block's prompt using the explicitly configured local-media or stable-diffusion.cpp provider."
-                                                prop.text (if model.VideoGenerating then "Generating Wan clip…" else "Generate Wan video from prompt")
-                                                prop.onClick (fun _ -> dispatch GenerateVideo)
+                                            Html.div [
+                                                prop.className "space-y-2"
+                                                prop.children [
+                                                    Html.p [
+                                                        prop.className "text-xs text-text-secondary"
+                                                        prop.text "Video model and qualified native output"
+                                                    ]
+                                                    if model.VideoGenerating then
+                                                        Html.button [
+                                                            prop.text "Cancel render"
+                                                            prop.className "text-sm text-accent underline"
+                                                            prop.onClick (fun _ -> dispatch CancelVideo)
+                                                        ]
+                                                    Html.button [
+                                                        prop.text "Refresh render availability"
+                                                        prop.className "text-sm text-accent underline"
+                                                        prop.onClick (fun _ -> dispatch RefreshVideoReadiness)
+                                                    ]
+                                                    match model.VideoReadinessError with
+                                                    | Some error -> Html.p [ prop.role "status"; prop.text error ]
+                                                    | None -> Html.none
+                                                    for preset, label, description in
+                                                        [ FastWanLandscape, "FastWan · 1280×704 · ~5s", "Landscape; 61 frames at 12 fps"
+                                                          FastWanPortrait, "FastWan · 704×1280 · ~5s", "Portrait; 61 frames at 12 fps"
+                                                          Ltx23Fast, "LTX 2.3 · 512×288 · 5s", "121 frames at 24 fps"
+                                                          Ltx23Long, "LTX 2.3 · 512×288 · 10s", "241 frames at 24 fps"
+                                                          Ltx23Detail, "LTX 2.3 · 768×448 · 5s", "121 frames at 24 fps" ] do
+                                                        let readiness = model.VideoReadiness |> List.tryFind (fun r -> r.ModelId = videoPresetModel preset)
+                                                        let ready = readiness |> Option.exists (fun r -> r.Ready)
+                                                        let reason = readiness |> Option.map (fun r -> r.Reason) |> Option.defaultValue "Checking availability"
+                                                        Html.button [
+                                                            prop.className "w-full px-3 py-2 rounded-md border border-accent text-accent hover:bg-accent/10 text-left text-sm font-medium disabled:opacity-50"
+                                                            prop.disabled (model.VideoGenerating || model.Generating || not ready)
+                                                            prop.title (description + " · " + reason)
+                                                            prop.text (if model.VideoGenerating then "Generating AI video…" elif ready then label else label + " — " + reason)
+                                                            prop.onClick (fun _ -> dispatch (GenerateVideo preset))
+                                                        ]
+                                                ]
                                             ]
                                             block.Artifacts
                                             |> Option.bind (fun artifacts -> artifacts.BakeVideoPath)

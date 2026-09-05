@@ -13,6 +13,23 @@ module LocalMediaVideoProvider =
             let full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)))
             if String.IsNullOrWhiteSpace config.OutputRoot || not (full.StartsWith(root + string Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) then None else Some full
 
+        member _.Profiles() =
+            task {
+                let profiles =
+                    [ "stable_diffusion_cpp_video", "video.fastwan2.2-ti2v-5b"
+                      "native_ltx_video", "video.ltx-2.3-distilled" ]
+                let! results =
+                    profiles
+                    |> List.map (fun (providerId, modelId) -> task {
+                        use probeHttp = new System.Net.Http.HttpClient(Timeout = TimeSpan.FromSeconds 15.0)
+                        use probe = new LocalMediaClient.Client({ config with ProviderId = providerId; ModelId = modelId }, probeHttp)
+                        let! health = probe.HealthCheck()
+                        return {| modelId = modelId; ready = health.Ready; reason = health.Error |> Option.defaultValue "Ready" |}
+                    })
+                    |> Task.WhenAll
+                return results
+            }
+
         member _.HealthCheck() : Task<SdCppVideoProvider.VideoHealth> =
             task {
                 let! health = client.HealthCheck()
@@ -21,7 +38,7 @@ module LocalMediaVideoProvider =
                 return ({ Ready = health.Ready; SupportedModes = modes; ModelName = modelName; Error = health.Error }: SdCppVideoProvider.VideoHealth)
             }
 
-        member _.Generate(request: SdCppVideoProvider.GenerateVideoRequest) : Task<Result<SdCppVideoProvider.GenerateVideoResult, string>> =
+        member _.Generate(request: SdCppVideoProvider.GenerateVideoRequest, ?cancellationToken: System.Threading.CancellationToken) : Task<Result<SdCppVideoProvider.GenerateVideoResult, string>> =
             task {
                 let frames = SdCppVideoProvider.normalizeFrameCount request.Frames
                 let relative = $"lmvs/{Guid.NewGuid():N}.webm"
@@ -29,7 +46,24 @@ module LocalMediaVideoProvider =
                 | None -> return Error "Local media output root is missing or invalid"
                 | Some full ->
                     let steps = if request.Steps > 0 then request.Steps else 9
-                    let! completed = client.SubmitAndPollMedia(Guid.NewGuid().ToString("N"), "video.generate", request.Prompt, relative, request.Width, request.Height, steps, request.Seed, ignore, frames = frames, fps = request.Fps, ?initImage = request.InitImageBase64)
+                    let! completed =
+                        client.SubmitAndPollMedia(
+                            Guid.NewGuid().ToString("N"),
+                            "video.generate",
+                            request.Prompt,
+                            relative,
+                            request.Width,
+                            request.Height,
+                            steps,
+                            request.Seed,
+                            ignore,
+                            frames = frames,
+                            fps = request.Fps,
+                            ?initImage = request.InitImageBase64,
+                            ?providerId = request.ProviderId,
+                            ?modelId = request.ModelId,
+                            ?cancellationToken = cancellationToken
+                        )
                     match completed with
                     | Error error -> return Error error
                     | Ok job when job.Output <> relative -> return Error "Local media returned an unexpected output path"

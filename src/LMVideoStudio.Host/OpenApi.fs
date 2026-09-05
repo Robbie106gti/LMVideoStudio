@@ -11,6 +11,12 @@ module OpenApi =
   },
   "servers": [{ "url": "http://127.0.0.1:17170" }],
   "paths": {
+    "/models/video/status": {
+      "get": { "summary": "Discover FastWan and LTX readiness independently without loading models", "responses": { "200": { "description": "Per-model readiness and reason" } } }
+    },
+    "/projects/{projectId}/blocks/{blockId}/video/cancel": {
+      "post": { "summary": "Request cancellation of this block's active local-media render", "responses": { "202": { "description": "Cancellation requested" }, "404": { "description": "No active cancellable render" } } }
+    },
     "/health": {
       "get": { "summary": "Host liveness", "responses": { "200": { "description": "OK" } } }
     },
@@ -91,8 +97,8 @@ module OpenApi =
     },
     "/projects/{projectId}/blocks/{blockId}/video/generate": {
       "post": {
-        "summary": "Generate a Wan image-to-video clip through the qualified loopback stable-diffusion.cpp provider",
-        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "prompt": { "type": "string" }, "width": { "type": "integer" }, "height": { "type": "integer" }, "frames": { "type": "integer" }, "fps": { "type": "integer" }, "steps": { "type": "integer" }, "seed": { "type": "integer" } } } } } },
+        "summary": "Generate a video through the qualified FastWan default or an explicitly selected local-media provider",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "prompt": { "type": "string" }, "width": { "type": "integer" }, "height": { "type": "integer" }, "frames": { "type": "integer" }, "fps": { "type": "integer" }, "steps": { "type": "integer" }, "seed": { "type": "integer" }, "useInitImage": { "type": "boolean" }, "providerId": { "type": "string" }, "modelId": { "type": "string" } } } } } },
         "responses": { "202": { "description": "video generated and attached to the block" }, "400": { "description": "provider disabled, unavailable, or generation failed" } }
       }
     },

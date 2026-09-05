@@ -22,7 +22,9 @@ module SdCppVideoProvider =
           Fps: int
           Steps: int
           Seed: int
-          InitImageBase64: string option }
+          InitImageBase64: string option
+          ProviderId: string option
+          ModelId: string option }
 
     type GenerateVideoResult =
         { VideoBase64: string
@@ -107,7 +109,9 @@ module SdCppVideoProvider =
             }
 
         member this.Generate(request: GenerateVideoRequest) : Task<Result<GenerateVideoResult, string>> =
-            task {
+            if request.ProviderId.IsSome || request.ModelId.IsSome then
+                Task.FromResult(Error "Per-render model selection requires LMVS_VIDEO_PROVIDER=local-media")
+            else task {
                 let! health = this.HealthCheck()
 
                 if not health.Ready then

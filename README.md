@@ -55,9 +55,9 @@ Image generation defaults to `auto`: the host selects Lemonade only when its hea
 | `LMVS_LOCAL_MEDIA_BASE_URL` | `http://127.0.0.1:18761` | Shared Agent System Kit image/video job API |
 | `LMVS_LOCAL_MEDIA_PROVIDER` | `lemonade` | Explicit shared image provider |
 | `LMVS_LOCAL_MEDIA_OUTPUT_ROOT` | project store root | Must match the shared service output root so completed media can be retrieved |
-| `LMVS_LOCAL_MEDIA_VIDEO_PROVIDER` | `stable_diffusion_cpp_video` | Explicit shared FastWan video provider |
-| `LMVS_LOCAL_MEDIA_VIDEO_MODEL` | `video.fastwan2.2-ti2v-5b` | Qualified logical FastWan profile |
-| `LMVS_VIDEO_PROVIDER` | unset (disabled) | Set `local-media` for the shared WAN 2.2 API or `sdcpp` for the legacy qualified server |
+| `LMVS_LOCAL_MEDIA_VIDEO_PROVIDER` | `stable_diffusion_cpp_video` | Default shared FastWan video provider; individual renders can select another qualified provider |
+| `LMVS_LOCAL_MEDIA_VIDEO_MODEL` | `video.fastwan2.2-ti2v-5b` | Default qualified FastWan model |
+| `LMVS_VIDEO_PROVIDER` | unset (disabled) | Set `local-media` for FastWan plus LTX 2.3 selection, or `sdcpp` for legacy FastWan-only rendering |
 | `LMVS_VIDEO_BASE_URL` | provider-dependent | Defaults to `http://127.0.0.1:18761` for local media and `:1234` for sdcpp |
 | `LMVS_VIDEO_TIMEOUT_MINUTES` | `30` | GPU queue timeout for video generation |
 | `LMVS_RADEON_FINISHING` | `off` | `auto` uses the optional AMD finishing runner; `required` fails the bake when it cannot run |
@@ -67,7 +67,7 @@ Image generation defaults to `auto`: the host selects Lemonade only when its hea
 | `LMVS_FSR_UPSCALE_EXE` | unset | Profile-matched FSR 4 ML upscaling sidecar |
 | `LMVS_VIDEO_ENCODER` | `auto` | Generated-video normalization tries `h264_amf`, then falls back to `libx264`; set `cpu` to skip AMF |
 
-Wan video can be routed through the shared local-media API and its qualified FastWan stable-diffusion.cpp profile; Lemonade remains image-only and ComfyUI remains an explicit alternative for workflow experiments. Set `LMVS_VIDEO_PROVIDER=local-media`, start the FastWan server and shared media host, and point `LMVS_LOCAL_MEDIA_OUTPUT_ROOT` at the host's output root. The legacy direct stable-diffusion.cpp path remains available explicitly:
+Video can be routed through the shared local-media API. FastWan remains the default, while LTX 2.3 is an additional native provider selected per render. Set `LMVS_VIDEO_PROVIDER=local-media`, start the shared media host with its machine-local provider configuration, and point `LMVS_LOCAL_MEDIA_OUTPUT_ROOT` at the host's output root. The legacy direct stable-diffusion.cpp path remains FastWan-only:
 
 ```powershell
 $env:LMVS_VIDEO_PROVIDER = "sdcpp"
@@ -75,7 +75,7 @@ $env:LMVS_VIDEO_BASE_URL = "http://127.0.0.1:1234"
 .\scripts\dev.ps1
 ```
 
-The timeline’s “Generate Wan video from thumbnail” action creates a 61-frame 1280x704 WebM at 12 fps (five seconds) and stores it on the block. Sampling is model-aware: a capability response whose `model.name` contains `FastWan` uses the approved nine-step LCM, CFG 1, flow-shift 3 profile; other Wan models use 36-step SmoothStep, CFG 5, flow-shift 5. Both use 0.60 image strength to preserve a stable camera and subject geometry. Explicit positive `steps` in the API still overrides the selected default. The 12-fps source is intended for stabilization and reliable 2x frame interpolation to 24 fps during finishing.
+The timeline lists the qualified native outputs directly. FastWan supports 1280×704 landscape or 704×1280 portrait, 61 frames at 12 fps, 9 steps, about five seconds, and can use the block thumbnail. LTX 2.3 is text-to-video and supports exactly 512×288 at 121 frames/24 fps/8 steps (5 seconds), 512×288 at 241 frames/24 fps/8 steps (10 seconds), or 768×448 at 121 frames/24 fps/8 steps (5 seconds). LMVideoStudio sends those native dimensions unchanged; it does not silently resize or crop the generation request.
 
 The measured quality profile used the FastWan Q8 GGUF plus the Wan 2.2 TI2V 5B tiny decoder; Q6 remains the lower-VRAM alternative. The server must advertise `vid_gen` and its actual model name; LMVideoStudio does not download weights or own the external server lifecycle. The portable, checksum-pinned model plan and dry-run setup helper live in Agent System Kit’s `local-media-models` skill.
 

@@ -16,7 +16,7 @@ let activityPhaseTitle phase =
     | "bootstrap" -> "Bootstrap"
     | "bake" -> "Bake export (CPU FFmpeg)"
     | "audio_generate" -> "Voiceover (GPU queue)"
-    | "video_generate" -> "Wan video (GPU service)"
+    | "video_generate" -> "AI video (GPU service)"
     | other -> other.Replace('_', ' ') |> titleCaseWords
 
 /// Footer status bar (short label).
